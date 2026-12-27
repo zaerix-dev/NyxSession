@@ -1,0 +1,10 @@
+services:
+  nyxsession:
+    build: .
+    container_name: nyxsession-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./nyx_data.db:/app/nyx_data.db
+      - ./nyx_session_bot.session:/app/nyx_session_bot.session
