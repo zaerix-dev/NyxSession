@@ -1689,14 +1689,11 @@ async def _dispatch_callback(event):
             return
 
         if action == "strings":
-            await event.answer(sc("Extracting strings..."))
-            t_str = codec.to_telethon_string(entry)
-            p_str = codec.to_pyrogram_string(entry)
-            msg = (
-                f"{card_header('Session Strings', _acc_title(entry))}\n\n"
-                f"<b>{sc('Telethon String')}:</b>\n<code>{t_str}</code>\n\n"
-                f"<b>{sc('Pyrogram String')}:</b>\n<code>{p_str}</code>"
-            )
+            await event.answer(sc("Extracting string..."))
+            efmt = "pyrogram" if (entry.source_format or "").lower() == "pyrogram" else "telethon"
+            s_val = codec.to_pyrogram_string(entry) if efmt == "pyrogram" else codec.to_telethon_string(entry)
+            lbl = "Pyrogram String" if efmt == "pyrogram" else "Telethon String"
+            msg = f"{card_header(lbl, _acc_title(entry))}\n\n<code>{s_val}</code>"
             await bot.send_message(chat_id, msg, parse_mode="html", buttons=[[Button.inline(sc("« Back"), back_cb)]])
             return
 
@@ -1712,14 +1709,14 @@ async def _dispatch_callback(event):
             return
 
         if action == "export":
-            await event.answer(sc("Preparing .session files..."))
+            await event.answer(sc("Preparing .session file..."))
+            efmt = "pyrogram" if (entry.source_format or "").lower() == "pyrogram" else "telethon"
             stem = (entry.phone or str(entry.user_id) or sid).lstrip("+")
-            t_buf = io.BytesIO(codec.to_telethon_sqlite_bytes(entry))
-            t_buf.name = f"{stem}_telethon.session"
-            await bot.send_file(chat_id, t_buf, caption=f"◈ <b>{sc('Telethon .session')}</b> — <code>{html.escape(entry.display_id)}</code>", parse_mode="html")
-            p_buf = io.BytesIO(codec.to_pyrogram_sqlite_bytes(entry))
-            p_buf.name = f"{stem}_pyrogram.session"
-            await bot.send_file(chat_id, p_buf, caption=f"◈ <b>{sc('Pyrogram .session')}</b> — <code>{html.escape(entry.display_id)}</code>", parse_mode="html")
+            raw_b = codec.to_pyrogram_sqlite_bytes(entry) if efmt == "pyrogram" else codec.to_telethon_sqlite_bytes(entry)
+            s_buf = io.BytesIO(raw_b)
+            s_buf.name = f"{stem}_{efmt}.session"
+            lbl = "Pyrogram .session" if efmt == "pyrogram" else "Telethon .session"
+            await bot.send_file(chat_id, s_buf, caption=f"◈ <b>{sc(lbl)}</b> — <code>{html.escape(entry.display_id)}</code>", parse_mode="html")
             return
 
     # ── Single-Session Self-Delete ───────────────────────────────────────────
@@ -2332,12 +2329,12 @@ async def _dispatch_callback(event):
             )
             return
 
-        if kind in ("str_pyrogram", "str_telethon", "str_both"):
+        if kind in ("str_pyrogram", "str_telethon"):
             lines = []
             for e in active[:12]:
-                if kind in ("str_pyrogram", "str_both"):
+                if kind == "str_pyrogram":
                     lines.append(f"<b><code>{html.escape(_acc_title(e))}</code></b> ({sc('Pyrogram')}):\n<code>{codec.to_pyrogram_string(e)}</code>")
-                if kind in ("str_telethon", "str_both"):
+                if kind == "str_telethon":
                     lines.append(f"<b><code>{html.escape(_acc_title(e))}</code></b> ({sc('Telethon')}):\n<code>{codec.to_telethon_string(e)}</code>")
             if len(active) > 12:
                 lines.append(f"<i>+{len(active) - 12} {sc('more — use To Pyrogram / To Telethon for full ZIP.')}</i>")
@@ -2750,7 +2747,7 @@ async def finish_phone_login(chat_id: int, ws: UserWorkspace, flow: LoginFlowSta
     # Track in pack creator so Get Session ZIP / Get Strings buttons work instantaneously
     pack = _PACK_CREATOR.get(ws.user_id)
     if pack is None:
-        _PACK_CREATOR[ws.user_id] = {"fmt": target_fmt if target_fmt in ("pyrogram", "telethon", "both") else "pyrogram", "entries": [entry]}
+        _PACK_CREATOR[ws.user_id] = {"fmt": target_fmt, "entries": [entry]}
         pack = _PACK_CREATOR[ws.user_id]
     else:
         pack["entries"].append(entry)
