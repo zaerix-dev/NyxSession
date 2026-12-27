@@ -999,7 +999,7 @@ async def cmd_done(event):
     entries = pack["entries"]
     zip_bytes = codec.build_export_zip(entries, fmt=fmt)
     buf = io.BytesIO(zip_bytes)
-    buf.name = f"{len(entries)}_{fmt}.zip"
+    buf.name = f"nyx_{fmt}_{len(entries)}.zip"
     await bot.send_file(
         event.chat_id,
         buf,
@@ -1052,14 +1052,13 @@ async def cmd_generate(event):
     ws.save_meta()
     await event.respond(
         f"{card_header('Session Generator', 'Phone · OTP · 2FA')}\n"
-        f"{quote(kv_tree([('Telethon', sc('String + .session')), ('Pyrogram', sc('String + .session')), ('Both', sc('Telethon & Pyrogram bundle'))]))}",
+        f"{quote(kv_tree([('Telethon', sc('String + .session')), ('Pyrogram', sc('String + .session'))]))}",
         parse_mode="html",
         buttons=[
             [
                 Button.inline(sc("Telethon"), b"gen:telethon"),
                 Button.inline(sc("Pyrogram"), b"gen:pyrogram"),
             ],
-            [Button.inline(sc("Both (Telethon + Pyrogram)"), b"gen:both")],
             [Button.inline(sc("« Back"), b"nav:home")],
         ],
     )
@@ -1394,9 +1393,18 @@ async def _dispatch_callback(event):
             return
         await event.answer(sc("Packaging session ZIP..."))
         await cleanup_login_flow(ws)
-        zip_bytes = codec.build_export_zip(entries, fmt=fmt)
+        if fmt == "both":
+            import zipfile as _zf
+            _mb = io.BytesIO()
+            with _zf.ZipFile(_mb, "w", _zf.ZIP_DEFLATED) as _out:
+                for _sub in ("pyrogram", "telethon"):
+                    with _zf.ZipFile(io.BytesIO(codec.build_export_zip(entries, fmt=_sub))) as _in:
+                        for _nm in _in.namelist(): _out.writestr(f"{_sub}/{_nm}", _in.read(_nm))
+            zip_bytes = _mb.getvalue()
+        else:
+            zip_bytes = codec.build_export_zip(entries, fmt=fmt)
         buf = io.BytesIO(zip_bytes)
-        buf.name = f"{len(entries)}_{fmt}.zip"
+        buf.name = f"nyx_{fmt}_{len(entries)}.zip"
         await bot.send_file(
             chat_id,
             buf,
@@ -1424,8 +1432,11 @@ async def _dispatch_callback(event):
         await event.answer(sc("Extracting strings & JSON..."))
         lines = []
         for e in entries[:10]:
-            s_val = codec.to_pyrogram_string(e) if fmt == "pyrogram" else codec.to_telethon_string(e)
-            lines.append(f"▸ <code>{html.escape(_acc_title(e))}</code>\n<code>{s_val}</code>")
+            if fmt == "both":
+                lines.append(f"▸ <code>{html.escape(_acc_title(e))}</code> ({sc('Pyrogram')})\n<code>{codec.to_pyrogram_string(e)}</code>\n▸ ({sc('Telethon')})\n<code>{codec.to_telethon_string(e)}</code>")
+            else:
+                s_val = codec.to_pyrogram_string(e) if fmt == "pyrogram" else codec.to_telethon_string(e)
+                lines.append(f"▸ <code>{html.escape(_acc_title(e))}</code>\n<code>{s_val}</code>")
         msg = (
             f"{card_header('String', f'{fmt.capitalize()} · {len(entries)} account(s)')}\n\n"
             + "\n\n".join(lines)
@@ -1800,7 +1811,7 @@ async def _dispatch_callback(event):
         await event.answer(sc("Building merged ZIP..."))
         zip_bytes = codec.build_export_zip(active, fmt=fmt)
         buf = io.BytesIO(zip_bytes)
-        buf.name = f"merged_{fmt}_{len(active)}_accounts.zip"
+        buf.name = f"nyx_merged_{fmt}_{len(active)}.zip"
         await bot.send_file(chat_id, buf, caption=f"◈ <b>{sc(f'Merged {fmt.capitalize()} ZIP')}</b> ({len(active)} {sc('account(s)')})", parse_mode="html")
         return
 
@@ -1839,13 +1850,12 @@ async def _dispatch_callback(event):
         await safe_edit(
             event,
             f"{card_header('Session Generator', 'Phone · OTP · 2FA')}\n"
-            f"{quote(kv_tree([('Telethon', sc('String + .session')), ('Pyrogram', sc('String + .session')), ('Both', sc('Telethon & Pyrogram bundle'))]))}",
+            f"{quote(kv_tree([('Telethon', sc('String + .session')), ('Pyrogram', sc('String + .session'))]))}",
             buttons=[
                 [
                     Button.inline(sc("Telethon"), b"gen:telethon"),
                     Button.inline(sc("Pyrogram"), b"gen:pyrogram"),
                 ],
-                [Button.inline(sc("Both (Telethon + Pyrogram)"), b"gen:both")],
                 [Button.inline(sc("« Back"), b"nav:home")],
             ],
         )
@@ -2317,7 +2327,6 @@ async def _dispatch_callback(event):
                         Button.inline(sc("Pyrogram Strings"), b"export:str_pyrogram"),
                         Button.inline(sc("Telethon Strings"), b"export:str_telethon"),
                     ],
-                    [Button.inline(sc("Both (Pyrogram + Telethon)"), b"export:str_both")],
                     [Button.inline(sc("« Back"), b"hub:open")],
                 ],
             )
@@ -2716,10 +2725,11 @@ async def finish_phone_login(chat_id: int, ws: UserWorkspace, flow: LoginFlowSta
     client = flow.client
     me = await client.get_me()
     pid = flow.prompt_msg_id
+    target_fmt = "pyrogram" if flow.target_format == "pyrogram" else "telethon"
     entry = codec.SessionEntry(
         dc_id=client.session.dc_id,
         auth_key=client.session.auth_key.key,
-        source_format="telethon",
+        source_format=target_fmt,
         label=me.phone or str(me.id),
         server_address=client.session.server_address,
         port=client.session.port,
@@ -2733,7 +2743,6 @@ async def finish_phone_login(chat_id: int, ws: UserWorkspace, flow: LoginFlowSta
         status="active",
         status_detail="Active",
     )
-    target_fmt = flow.target_format or "pyrogram"
     await cleanup_login_flow(ws)
     ws.add_entry(entry)
     ws.save_meta()
@@ -2741,12 +2750,12 @@ async def finish_phone_login(chat_id: int, ws: UserWorkspace, flow: LoginFlowSta
     # Track in pack creator so Get Session ZIP / Get Strings buttons work instantaneously
     pack = _PACK_CREATOR.get(ws.user_id)
     if pack is None:
-        _PACK_CREATOR[ws.user_id] = {"fmt": "pyrogram" if target_fmt == "pyrogram" else "telethon", "entries": [entry]}
+        _PACK_CREATOR[ws.user_id] = {"fmt": target_fmt if target_fmt in ("pyrogram", "telethon", "both") else "pyrogram", "entries": [entry]}
         pack = _PACK_CREATOR[ws.user_id]
     else:
         pack["entries"].append(entry)
 
-    payload = _entry_json_payload(entry, extra={"pack_count": len(pack["entries"]), "target_format": target_fmt})
+    payload = _entry_json_payload(entry, extra={"pack_count": len(pack["entries"])})
     card_txt = (
         f"{card_header('Account Authenticated', _acc_title(entry))}\n"
         f"<blockquote>✓ {sc('Session saved to your Vault. Tap a button below to download ZIP, copy String, or add another account.')}</blockquote>\n"
